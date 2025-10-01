@@ -8,7 +8,7 @@ pub use votor::VotorState;
 pub use rotor::RotorState;
 pub use properties::*;
 
-use stateright::Model;
+// use stateright::Model; // Unused
 
 /// Combined Alpenglow protocol state
 #[derive(Clone, Debug, PartialEq)]

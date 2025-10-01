@@ -27,7 +27,7 @@ CONSTANTS
 
 VARIABLES
     \* Votor (Consensus) State
-    votes,                  \* Set of all votes: Validators × Slots × HashSpace
+    votes,                  \* Set of all votes: Validators × Slots × Hash
     highestVote,            \* highestVote[v] = highest slot v has voted on
     finalized,              \* finalized[s] = hash finalized at slot s (or NULL_VALUE)
     currentSlot,            \* Current slot being processed
@@ -168,7 +168,7 @@ ReconstructBlock(v, slot) ==
  *)
 CastVote(v, s, h) ==
     /\ s \in Slots
-    /\ h \in HashSpace
+    /\ h \in Hash
     /\ v \in Validators
     /\ <<v, s, h>> \notin votes
     /\ s <= highestVote[v] + 1
@@ -182,7 +182,7 @@ CastVote(v, s, h) ==
 
 FinalizeSlot(s, h) ==
     /\ s \in Slots
-    /\ h \in HashSpace
+    /\ h \in Hash
     /\ HasQuorum(votes, s, h)
     /\ IsNull(finalized[s])
     /\ finalized' = [finalized EXCEPT ![s] = h]
@@ -192,7 +192,7 @@ FinalizeSlot(s, h) ==
 
 AdvanceSlot ==
     /\ currentSlot \in Slots
-    /\ currentSlot < Max(Slots)
+    /\ currentSlot < (CHOOSE max \in Slots : \A s \in Slots : s <= max)
     /\ IsNotNull(finalized[currentSlot])
     /\ currentSlot' = currentSlot + 1
     /\ UNCHANGED <<votes, highestVote, finalized,
@@ -216,9 +216,9 @@ Next ==
     \/ \E v \in Validators, s \in Slots : 
         ReconstructBlock(v, s)
     \* Votor actions (with integration constraint)
-    \/ \E v \in Validators, s \in Slots, h \in HashSpace : 
+    \/ \E v \in Validators, s \in Slots, h \in Hash : 
         CastVote(v, s, h)
-    \/ \E s \in Slots, h \in HashSpace : 
+    \/ \E s \in Slots, h \in Hash : 
         FinalizeSlot(s, h)
     \/ AdvanceSlot
 
@@ -243,7 +243,7 @@ Spec == Init /\ [][Next]_vars
 NoConflictingFinalizations ==
     \A s \in Slots :
         IsNotNull(finalized[s]) =>
-            ~\E h \in HashSpace :
+            ~\E h \in Hash :
                 /\ h /= finalized[s]
                 /\ HasQuorum(votes, s, h)
 
@@ -264,7 +264,7 @@ FinalizationRequiresReconstruction ==
  * (Integration property)
  *)
 VotingRequiresReconstruction ==
-    \A v \in Validators, s \in Slots, h \in HashSpace :
+    \A v \in Validators, s \in Slots, h \in Hash :
         <<v, s, h>> \in votes => blocksReconstructed[v][s]
 
 (*

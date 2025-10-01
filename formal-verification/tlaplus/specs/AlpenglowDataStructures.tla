@@ -30,7 +30,7 @@ CONSTANTS
 Votes == Validators \X Slots \X Hash
 
 (* A validator's stake (simplified to integer values) *)
-ASSUME Validators \subseteq Nat
+(* ASSUME Validators \subseteq Nat  -- Removed: model values don't need to be Nat *)
 
 (* Valid block hashes include NULL_VALUE for "no block" *)
 ValidHashes == Hash \union {NULL_VALUE}
@@ -94,8 +94,8 @@ HasQuorum(votes, slot, hash) ==
 
 (* Get the hash with the most votes for a given slot (if any) *)
 LeadingHash(votes, slot) ==
-    CHOOSE h \in Hash :
-        /\ Cardinality(VotersFor(votes, slot, h)) >= 
-           Max({Cardinality(VotersFor(votes, slot, h2)) : h2 \in Hash})
+    LET voteCounts == {Cardinality(VotersFor(votes, slot, h2)) : h2 \in Hash}
+        maxCount == CHOOSE max \in voteCounts : \A count \in voteCounts : count <= max
+    IN CHOOSE h \in Hash : Cardinality(VotersFor(votes, slot, h)) = maxCount
 
 ================================================================================

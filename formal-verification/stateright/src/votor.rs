@@ -32,7 +32,7 @@ impl VotorState {
     }
 
     /// Cast a vote
-    pub fn cast_vote(&mut self, vote: Vote, config: &ProtocolConfig) -> Result<(), String> {
+    pub fn cast_vote(&mut self, vote: Vote, _config: &ProtocolConfig) -> Result<(), String> {
         let validator = self.validator_states
             .get(&vote.validator)
             .ok_or("Validator not found")?;

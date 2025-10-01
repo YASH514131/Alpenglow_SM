@@ -39,7 +39,7 @@ pub struct ShredTransmission {
 }
 
 /// Validator state
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ValidatorState {
     pub id: ValidatorId,
     pub highest_vote: Slot,
@@ -77,7 +77,7 @@ impl ValidatorState {
 }
 
 /// Configuration parameters for the protocol
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProtocolConfig {
     pub num_validators: u32,
     pub num_slots: u32,

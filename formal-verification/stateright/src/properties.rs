@@ -1,4 +1,4 @@
-use crate::{AlpenglowState, ProtocolConfig};
+use crate::AlpenglowState;
 
 /// Safety property: No conflicting finalizations
 pub fn no_conflicting_finalizations(state: &AlpenglowState) -> bool {

@@ -3,7 +3,21 @@
  * The Alpenglow Rotor Block Dissemination Protocol
  * 
  * This module models the block propagation mechanism that complements the
- * Votor consensus engine. Rotor provides:
+ Next ==
+    \/ \E v \in Validators : SelectRelays(v)
+    \/ \E leader \in Validators, h \in Hash :
+           LET block == [slot |-> 1, blockHash |-> h, parentHash |-> NULL_VALUE,
+                         slices |-> <<>>, leader |-> leader]
+           IN LeaderBroadcastBlock(leader, block)
+    \/ \E msg \in {networkMessages[i] : i \in 1..Len(networkMessages)} :
+           ReceiveShred(msg)
+    \/ \E v \in Validators, h \in Hash, 
+          s \in receivedShreds[v][h] :
+           RelayShred(v, s, h)
+    \/ \E v \in Validators, h \in Hash :
+           ReconstructBlock(v, h)
+    \/ TimeAdvance
+    \/ ResetBandwidthnsus engine. Rotor provides:
  * - Erasure-coded shred distribution (γ=32 data, Γ=64 total shreds)
  * - Stake-weighted relay sampling (Smart Sampling)
  * - Single-hop broadcast with FEC reconstruction
@@ -17,15 +31,14 @@ EXTENDS Naturals, Sequences, FiniteSets, TLC, AlpenglowDataStructures
 CONSTANTS
     NumValidators,          \* Total number of validators in the network
     RelayFanout,            \* k: Number of relays per validator (e.g., 8)
-    MaxBandwidth,           \* Maximum bandwidth units per validator
-    NULL                    \* Null value (same as in AlpenglowDataStructures)
-    \* Gamma, BigGamma, MaxSliceIndex, MaxShredIndex inherited from AlpenglowDataStructures
+    MaxBandwidth            \* Maximum bandwidth units per validator
+    \* Gamma, BigGamma, MaxSliceIndex, MaxShredIndex, NULL inherited from AlpenglowDataStructures
 
 ASSUME NumValidators \in Nat /\ NumValidators > 0
 ASSUME Gamma \in Nat /\ Gamma > 0
 ASSUME BigGamma \in Nat /\ BigGamma >= 2 * Gamma  \* Need enough parity for 50% loss
-ASSUME MaxSliceIndex \in Nat /\ MaxSliceIndex > 0
-ASSUME MaxShredIndex \in Nat /\ MaxShredIndex >= BigGamma
+ASSUME MaxSliceIndex \in Nat /\ MaxSliceIndex >= 0
+ASSUME MaxShredIndex \in Nat /\ MaxShredIndex >= BigGamma - 1  \* Shred indices are 0-based
 ASSUME RelayFanout \in Nat /\ RelayFanout > 0
 
 (***************************************************************************
@@ -63,8 +76,8 @@ Message == [
     type: MessageType,
     sender: Validators,
     recipient: Validators,
-    shred: ShredId \union {NULL},
-    blockHash: Hash \union {NULL},
+    shred: ShredId \union {NULL_VALUE},
+    blockHash: Hash \union {NULL_VALUE},
     timestamp: Nat
 ]
 
@@ -97,8 +110,8 @@ rotorVars == <<receivedShreds, reconstructedBlocks, relayGraph, stakeDistributio
  * Helper Functions
  ***************************************************************************)
 
-\* Calculate total stake in the network
-TotalStake == IF DOMAIN stakeDistribution = {} 
+\* Calculate total stake in the network (Rotor-specific with stake distribution)
+RotorTotalStake == IF DOMAIN stakeDistribution = {} 
               THEN 0 
               ELSE LET RECURSIVE SumStake(_)
                        SumStake(vals) == 
@@ -176,7 +189,7 @@ Init ==
 \* Here we model it non-deterministically with stake preference
 SelectRelays(validator) ==
     LET availableRelays == Validators \ {validator}
-        totalStake == TotalStake
+        totalStake == RotorTotalStake
         \* Select up to RelayFanout validators, preferring higher stake
         \* Non-deterministic selection satisfying stake weight constraint
     IN \E relays \in SUBSET availableRelays :
@@ -228,7 +241,7 @@ LeaderBroadcastBlock(leader, block) ==
         /\ UNCHANGED <<reconstructedBlocks, relayGraph, stakeDistribution, currentTime>>
 
 \* Validator receives a shred from the network
-\* CORRECTED: No parameter, processes head of queue only
+\* CORRECTED: No parameter, processes head of queue directly
 ReceiveShred ==
     LET message   == Head(networkMessages)
         recipient == message.recipient
@@ -296,12 +309,13 @@ ResetBandwidth ==
 Next ==
     \/ \E v \in Validators : SelectRelays(v)
     \/ \E leader \in Validators, h \in Hash :
-           LET block == [slot |-> 1, blockHash |-> h, parentHash |-> NULL,
+           LET block == [slot |-> 1, blockHash |-> h, parentHash |-> NULL_VALUE,
                          slices |-> <<>>, leader |-> leader]
            IN LeaderBroadcastBlock(leader, block)
     \/ ReceiveShred  \* CORRECTED: Simple call, processes head of queue
-    \/ \E v \in Validators : \E h \in Hash : \E s \in receivedShreds[v][h] :
-           RelayShred(v, s, h)
+    \/ \E v \in Validators, h \in Hash :
+           \E s \in receivedShreds[v][h] :
+               RelayShred(v, s, h)
     \/ \E v \in Validators, h \in Hash :
            ReconstructBlock(v, h)
     \/ TimeAdvance
@@ -323,9 +337,6 @@ BandwidthSafety ==
     \A v \in Validators : bandwidthUsed[v] <= MaxBandwidth
 
 \* Property: Shred propagation is monotonic (shreds never disappear)
-\* This property states that for any step, the old set of shreds
-\* is a subset of the new set of shreds.
-\* NOTE: This must be checked as an "action property" or "transition invariant"
 ShredMonotonicity ==
     \A v \in Validators, h \in Hash :
         receivedShreds[v][h] \subseteq receivedShreds'[v][h]
@@ -342,7 +353,6 @@ EventualBlockPropagation ==
             <>(\A v \in Validators : h \in reconstructedBlocks[v])
 
 \* Property: Network messages are eventually delivered
-\* This property states that if a message is in the queue, eventually it won't be
 MessageDelivery ==
     \A i \in 1..Len(networkMessages) :
         LET msg == networkMessages[i]

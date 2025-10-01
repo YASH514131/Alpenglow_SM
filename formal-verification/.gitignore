@@ -1,0 +1,26 @@
+# TLC Model Checker state files
+states/
+**/states/
+*.st
+*.fp
+*.chkpt
+
+# Stateright Rust build artifacts
+target/
+**/target/
+Cargo.lock
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+test_results.log
