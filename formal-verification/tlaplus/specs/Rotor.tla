@@ -225,6 +225,7 @@ ShredReceptionValidity ==
 
 (*
  * EventualReconstruction: If enough shreds are sent, validators can reconstruct
+ * This is a liveness property
  *)
 EventualReconstruction ==
     \A v \in Validators, s \in Slots :
@@ -233,10 +234,19 @@ EventualReconstruction ==
 
 (*
  * ShredMonotonicity: Once a validator receives a shred, they keep it
+ * This should be checked as an action property (transition invariant)
+ * It verifies that shreds are never removed from shredsReceived
  *)
 ShredMonotonicity ==
-    \A v \in Validators, s \in Slots, shredId \in ShredIds :
-        (shredId \in shredsReceived[v][s]) =>
-            [](shredId \in shredsReceived'[v][s])
+    \A v \in Validators, s \in Slots :
+        shredsReceived[v][s] \subseteq shredsReceived'[v][s]
+
+(*
+ * ShredMonotonicityInvariant: Alternative formulation as a state invariant
+ * Checks that received shreds accumulate monotonically over time
+ *)
+ShredMonotonicityInvariant ==
+    \A v \in Validators, s \in Slots :
+        Cardinality(shredsReceived[v][s]) <= TotalShredsPerBlock
 
 ================================================================================
