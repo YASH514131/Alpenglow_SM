@@ -13,21 +13,27 @@ EXTENDS Integers, Sequences, FiniteSets, TLC
 CONSTANTS
     Validators,      \* Set of validator identities
     Slots,           \* Set of slot numbers (e.g., {0, 1, 2, 3})
-    HashSpace,       \* Set of possible block hashes
-    NULL_VALUE       \* Model value representing null/none
+    Hash,            \* Set of possible block hashes (renamed from HashSpace)
+    NULL_VALUE,      \* Model value representing null/none
+    
+    \* Erasure coding parameters (for Rotor)
+    Gamma,           \* γ: Number of data shreds per slice (e.g., 32 in production)
+    BigGamma,        \* Γ: Total shreds per slice including parity (e.g., 64 in production)
+    MaxSliceIndex,   \* Maximum slice index in a block
+    MaxShredIndex    \* Maximum shred index in a slice
 
 --------------------------------------------------------------------------------
 (* BASIC TYPE DEFINITIONS *)
 --------------------------------------------------------------------------------
 
 (* A Vote is a tuple of validator, slot, and hash *)
-Votes == Validators \X Slots \X HashSpace
+Votes == Validators \X Slots \X Hash
 
 (* A validator's stake (simplified to integer values) *)
 ASSUME Validators \subseteq Nat
 
 (* Valid block hashes include NULL_VALUE for "no block" *)
-ValidHashes == HashSpace \union {NULL_VALUE}
+ValidHashes == Hash \union {NULL_VALUE}
 
 --------------------------------------------------------------------------------
 (* UTILITY OPERATORS *)
@@ -88,8 +94,8 @@ HasQuorum(votes, slot, hash) ==
 
 (* Get the hash with the most votes for a given slot (if any) *)
 LeadingHash(votes, slot) ==
-    CHOOSE h \in HashSpace :
+    CHOOSE h \in Hash :
         /\ Cardinality(VotersFor(votes, slot, h)) >= 
-           Max({Cardinality(VotersFor(votes, slot, h2)) : h2 \in HashSpace})
+           Max({Cardinality(VotersFor(votes, slot, h2)) : h2 \in Hash})
 
 ================================================================================
