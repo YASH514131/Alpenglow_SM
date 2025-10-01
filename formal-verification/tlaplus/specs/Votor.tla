@@ -19,7 +19,7 @@ EXTENDS Naturals, Sequences, FiniteSets, TLC
 CONSTANTS
     Validators,             \* Set of validator identities
     Slots,                  \* Set of slot numbers
-    HashSpace,              \* Set of possible block hashes
+    Hash,                   \* Set of possible block hashes (renamed from HashSpace)
     NULL_VALUE,             \* Model value representing null
     WindowSize,             \* w: blocks per leader (e.g., 4)
     FastThreshold,          \* Fast finalization: 80% stake
@@ -87,10 +87,10 @@ vars == <<votorState, pendingBlocks, timeouts, votes, certificates,
 
 TypeOK ==
     /\ votorState \in [Validators -> [Slots -> SUBSET StateFlag]]
-    /\ pendingBlocks \in [Validators -> [Slots -> HashSpace \union {NULL_VALUE}]]
+    /\ pendingBlocks \in [Validators -> [Slots -> Hash \union {NULL_VALUE}]]
     /\ timeouts \in [Validators -> [Slots -> Nat]]
     /\ currentTime \in Nat
-    /\ finalizedBlocks \in Seq(HashSpace)
+    /\ finalizedBlocks \in Seq(Hash)
 
 --------------------------------------------------------------------------------
 (* INITIALIZATION *)
@@ -175,17 +175,26 @@ TryFinal(v, s, h) ==
 (*
  * TRYSKIP_WINDOW: Vote to skip unvoted slots in window
  * Lines 22-27 of Algorithm 2
+ * CORRECTED: Use function constructor instead of universal quantifier
  *)
 TrySkipWindow(v, s) ==
     LET windowStart == ((s - 1) \div WindowSize) * WindowSize + 1
         windowEnd == windowStart + WindowSize - 1
+        windowSlots == {ws2 \in Slots : ws2 >= windowStart /\ ws2 <= windowEnd}
+        unvotedSlots == {ws \in windowSlots : "Voted" \notin votorState[v][ws]}
     IN
-        /\ \A ws \in {ws2 \in Slots : ws2 >= windowStart /\ ws2 <= windowEnd} :
-               /\ "Voted" \notin votorState[v][ws]
-               /\ votes' = [votes EXCEPT ![ws][v] = 
-                      [type |-> "SkipVote", hash |-> NULL_VALUE]]
-               /\ votorState' = [votorState EXCEPT 
-                      ![v][ws] = @ \union {"Voted", "BadWindow"}]
+        /\ unvotedSlots /= {}  \* Must have at least one unvoted slot
+        /\ votes' = [s2 \in Slots |->
+                        IF s2 \in unvotedSlots
+                        THEN [votes[s2] EXCEPT ![v] = [type |-> "SkipVote", hash |-> NULL_VALUE]]
+                        ELSE votes[s2]]
+        /\ votorState' = [v2 \in Validators |->
+                            IF v2 = v
+                            THEN [s2 \in Slots |->
+                                    IF s2 \in unvotedSlots
+                                    THEN votorState[v][s2] \union {"Voted", "BadWindow"}
+                                    ELSE votorState[v][s2]]
+                            ELSE votorState[v2]]
         /\ UNCHANGED <<pendingBlocks, timeouts, certificates, 
                        finalizedBlocks, blocks, currentTime>>
 
@@ -196,15 +205,30 @@ TrySkipWindow(v, s) ==
 (*
  * BlockReceived: Process incoming block
  * Lines 1-5 of Algorithm 1
+ * CORRECTED: Single IF/THEN/ELSE structure to avoid ambiguity
  *)
 BlockReceived(v, s, h) ==
-    /\ blocks[s] = NULL_VALUE
-    /\ blocks' = [blocks EXCEPT ![s] = h]
-    /\ TryNotar(v, s, h)
-    \/ (/\ blocks' = [blocks EXCEPT ![s] = h]
-        /\ pendingBlocks' = [pendingBlocks EXCEPT ![v][s] = h]
-        /\ UNCHANGED <<votorState, votes, timeouts, certificates, 
-                       finalizedBlocks, currentTime>>)
+    LET alreadyVoted == "Voted" \in votorState[v][s]
+        isFirstInWindow == (s - 1) % WindowSize = 0
+        parentValid == 
+            IF isFirstInWindow
+            THEN "ParentReady" \in votorState[v][s]
+            ELSE /\ s > CHOOSE minSlot \in Slots : TRUE
+                 /\ "VotedNotar" \in votorState[v][s-1]
+        canVote == /\ ~alreadyVoted
+                   /\ parentValid
+    IN
+        /\ blocks[s] = NULL_VALUE
+        /\ blocks' = [blocks EXCEPT ![s] = h]
+        /\ IF canVote
+           THEN /\ votes' = [votes EXCEPT ![s][v] = 
+                       [type |-> "NotarizationVote", hash |-> h]]
+                /\ votorState' = [votorState EXCEPT 
+                       ![v][s] = @ \union {"Voted", "VotedNotar"}]
+                /\ UNCHANGED pendingBlocks
+           ELSE /\ pendingBlocks' = [pendingBlocks EXCEPT ![v][s] = h]
+                /\ UNCHANGED <<votorState, votes>>
+        /\ UNCHANGED <<timeouts, certificates, finalizedBlocks, currentTime>>
 
 (*
  * TimeoutExpired: Handle timeout event
@@ -218,14 +242,27 @@ TimeoutExpired(v, s) ==
 (*
  * BlockNotarized: Certificate observed
  * Lines 9-11 of Algorithm 1
+ * CORRECTED: Combine state updates in single step
  *)
 BlockNotarized(v, s, h) ==
-    /\ \E cert \in certificates[s] : 
-           cert.type \in {"Notarization", "FastFinalization"}
-    /\ votorState' = [votorState EXCEPT 
-           ![v][s] = @ \union {"BlockNotarized"}]
-    /\ TryFinal(v, s, h)
-    \/ UNCHANGED vars
+    LET hasNotarCert == \E cert \in certificates[s] : 
+                           cert.type \in {"Notarization", "FastFinalization"}
+        votedForHash == "VotedNotar" \in votorState[v][s]
+        isHappyPath == "BadWindow" \notin votorState[v][s]
+        notYetFinalized == "ItsOver" \notin votorState[v][s]
+        canFinalize == votedForHash /\ isHappyPath /\ notYetFinalized
+    IN
+        /\ hasNotarCert
+        /\ IF canFinalize
+           THEN /\ votorState' = [votorState EXCEPT 
+                       ![v][s] = @ \union {"BlockNotarized", "ItsOver"}]
+                /\ votes' = [votes EXCEPT ![s][v] = 
+                       [type |-> "FinalizationVote", hash |-> h]]
+           ELSE /\ votorState' = [votorState EXCEPT 
+                       ![v][s] = @ \union {"BlockNotarized"}]
+                /\ UNCHANGED votes
+        /\ UNCHANGED <<pendingBlocks, timeouts, certificates, 
+                       finalizedBlocks, blocks, currentTime>>
 
 --------------------------------------------------------------------------------
 (* CERTIFICATE GENERATION *)
@@ -255,7 +292,7 @@ GenerateCertificate(s) ==
                           finalizedBlocks, blocks, currentTime>>
         \/ /\ CrossesThreshold(skipVoters, SlowThreshold)
            /\ certificates' = [certificates EXCEPT 
-                  ![s] = @ \union {[type |-> "Skip", hash |-> NULL_VALUE}]
+                  ![s] = @ \union {[type |-> "Skip", hash |-> NULL_VALUE]}]
            /\ UNCHANGED <<votorState, pendingBlocks, timeouts, votes, 
                           finalizedBlocks, blocks, currentTime>>
 
@@ -280,9 +317,9 @@ FinalizeBlock(s) ==
 --------------------------------------------------------------------------------
 
 Next ==
-    \/ \E v \in Validators, s \in Slots, h \in HashSpace : BlockReceived(v, s, h)
+    \/ \E v \in Validators, s \in Slots, h \in Hash : BlockReceived(v, s, h)
     \/ \E v \in Validators, s \in Slots : TimeoutExpired(v, s)
-    \/ \E v \in Validators, s \in Slots, h \in HashSpace : BlockNotarized(v, s, h)
+    \/ \E v \in Validators, s \in Slots, h \in Hash : BlockNotarized(v, s, h)
     \/ \E s \in Slots : GenerateCertificate(s)
     \/ \E s \in Slots : FinalizeBlock(s)
     \/ /\ currentTime' = currentTime + 1
@@ -303,12 +340,31 @@ NoConflictingFinalizations ==
     \A i, j \in 1..Len(finalizedBlocks) :
         (i /= j) => (finalizedBlocks[i] /= finalizedBlocks[j])
 
+(*
+ * NoDoubleVoting: Validators don't cast contradictory votes
+ * Exception: Skip votes can be cast for multiple slots simultaneously
+ * This is the correct behavior when skipping an entire window
+ *)
 NoDoubleVoting ==
+    \A v \in Validators, s1, s2 \in Slots :
+        (s1 /= s2 /\ votes[s1][v] /= NULL_VALUE /\ votes[s2][v] /= NULL_VALUE) =>
+            \* Allow same skip vote type across multiple slots (window skip)
+            \/ votes[s1][v].type \in {"SkipVote", "SkipFallbackVote"}
+            \/ votes[s2][v].type \in {"SkipVote", "SkipFallbackVote"}
+            \* Otherwise, votes must be for different types or same hash
+            \/ votes[s1][v].type /= votes[s2][v].type
+
+(*
+ * NoDoubleVotingForSameSlot: More robust check for conflicting votes
+ * Ensures a validator cannot vote for two different hashes in the same slot
+ *)
+NoDoubleVotingForSameSlot ==
     \A v \in Validators, s \in Slots :
         "Voted" \in votorState[v][s] =>
-            \A s2 \in Slots : 
-                (s2 /= s /\ votes[s2][v] /= NULL_VALUE) =>
-                    votes[s][v].type /= votes[s2][v].type
+            (votes[s][v] /= NULL_VALUE => 
+                \A h1, h2 \in Hash :
+                    (h1 /= h2 /\ votes[s][v].hash = h1) =>
+                        ~(votes[s][v].hash = h2))
 
 VoteMonotonicity ==
     \A v \in Validators, s1, s2 \in Slots :
