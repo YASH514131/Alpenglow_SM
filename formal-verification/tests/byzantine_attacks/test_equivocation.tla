@@ -11,7 +11,7 @@ EXTENDS TLC, Integers, Sequences, FiniteSets
 
 CONSTANTS Validators, Slots, HashSpace, NULL_VALUE
 
-INSTANCE Votor
+V == INSTANCE "../../tlaplus/specs/Votor"
 
 --------------------------------------------------------------------------------
 (* TEST SETUP *)
