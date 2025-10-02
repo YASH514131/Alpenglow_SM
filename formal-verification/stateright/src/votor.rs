@@ -42,6 +42,11 @@ impl VotorState {
             return Err("Vote already cast".to_string());
         }
 
+        // Check for double voting (voting for same slot with different hash)
+        if self.has_voted(vote.validator, vote.slot) {
+            return Err("Double voting not allowed".to_string());
+        }
+
         if vote.slot > validator.highest_vote + 1 {
             return Err("Vote violates monotonicity".to_string());
         }

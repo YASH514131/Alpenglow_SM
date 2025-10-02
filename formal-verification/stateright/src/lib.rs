@@ -3,6 +3,9 @@ pub mod votor;
 pub mod rotor;
 pub mod properties;
 
+#[cfg(test)]
+mod tests;
+
 pub use data_structures::*;
 pub use votor::VotorState;
 pub use rotor::RotorState;
